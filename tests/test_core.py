@@ -917,3 +917,104 @@ def test_order_import_notifies_only_for_invalid_metadata(monkeypatch, value, exp
     assert len(created) == 1
     expected = [("SO-12", [module.MetadataWarning("hpc-q", "Option", value)])]
     assert delivered == (expected if expects_warning else [])
+
+
+def test_trackable_parts_skip_automatic_allocation(monkeypatch, caplog):
+    """Trackable parts (track_stock=True) should not be automatically allocated."""
+
+    class MockLine:
+        def __init__(self, part, quantity):
+            self.part = part
+            self.quantity = quantity
+
+        def allocated_quantity(self):
+            return 0
+
+    # Create trackable and non-trackable parts
+    trackable_part = types.SimpleNamespace(
+        IPN="TRACK-001", track_stock=True, pk=1
+    )
+    normal_part = types.SimpleNamespace(
+        IPN="NORMAL-001", track_stock=False, pk=2
+    )
+
+    # Set up order and shipment
+    trackable_line = MockLine(trackable_part, 5)
+    normal_line = MockLine(normal_part, 5)
+
+    order = types.SimpleNamespace(
+        reference="SO-99",
+        lines=types.SimpleNamespace(
+            all=lambda: [trackable_line, normal_line]
+        ),
+    )
+
+    shipment = types.SimpleNamespace(pk=1)
+
+    # Set up models
+    order_models = types.ModuleType("order.models")
+    
+    allocated_items = []
+    
+    class MockSalesOrderAllocation:
+        def __init__(self, **kwargs):
+            self.line = kwargs.get("line")
+            self.shipment = kwargs.get("shipment")
+            self.item = kwargs.get("item")
+            self.quantity = kwargs.get("quantity")
+        
+        def full_clean(self):
+            pass
+        
+        def save(self):
+            allocated_items.append(self.quantity)
+    
+    order_models.SalesOrderAllocation = MockSalesOrderAllocation
+
+    class MockSalesOrderShipment:
+        @staticmethod
+        def objects_filter(**kwargs):
+            return types.SimpleNamespace(first=lambda: shipment)
+
+    order_models.SalesOrderShipment = types.SimpleNamespace(
+        objects=types.SimpleNamespace(
+            filter=MockSalesOrderShipment.objects_filter
+        )
+    )
+
+    part_models = types.ModuleType("part.models")
+
+    module = load_importer_module(monkeypatch, order_models, part_models)
+    importer = module.WooCommerceOrderImporter(None)
+
+    # Mock StockItem
+    class MockStockItem:
+        def __init__(self, pk, quantity):
+            self.pk = pk
+            self._quantity = quantity
+        
+        def unallocated_quantity(self):
+            return self._quantity
+    
+    def mock_filter(*args, **kwargs):
+        # Return stock items only for normal_part
+        if kwargs.get("part") == normal_part:
+            return [MockStockItem(1, 10)]
+        return []
+    
+    part_models.StockItem = types.SimpleNamespace(
+        IN_STOCK_FILTER={},
+        objects=types.SimpleNamespace(filter=mock_filter),
+    )
+    sys.modules["stock.models"] = part_models
+
+    caplog.clear()
+    importer.allocate_stock(order)
+
+    # Verify trackable part was skipped
+    logs = [r.message for r in caplog.records]
+    trackable_logs = [msg for msg in logs if "TRACK-001" in msg and "Skipping automatic allocation" in msg]
+    assert len(trackable_logs) > 0, f"Expected trackable part log not found. All logs: {logs}"
+    
+    # Verify at least one non-trackable item was allocated
+    assert len(allocated_items) > 0, f"Expected non-trackable items to be allocated. Allocated: {allocated_items}"

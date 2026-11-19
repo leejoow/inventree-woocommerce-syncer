@@ -356,7 +356,10 @@ class WooCommerceOrderImporter:
     # ------------------------------------------------------------------
 
     def allocate_stock(self, order) -> None:
-        """Allocate available stock for every line to the open shipment."""
+        """Allocate available stock for every line to the open shipment.
+
+        Trackable parts are skipped and require manual allocation with specific serial numbers.
+        """
         from order.models import SalesOrderAllocation, SalesOrderShipment
         from stock.models import StockItem
 
@@ -370,6 +373,16 @@ class WooCommerceOrderImporter:
         for line in order.lines.all():
             needed = line.quantity - line.allocated_quantity()
             if needed <= 0 or not line.part:
+                continue
+
+            # Skip automatic allocation for trackable parts (those requiring serial numbers)
+            if line.part.trackable:
+                logger.warning(
+                    "Skipping automatic allocation for trackable part %s in order %s "
+                    "(requires manual serial selection)",
+                    line.part.IPN,
+                    order.reference,
+                )
                 continue
 
             items = StockItem.objects.filter(StockItem.IN_STOCK_FILTER, part=line.part)
