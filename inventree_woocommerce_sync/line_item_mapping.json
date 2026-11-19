@@ -78,7 +78,7 @@
           ]
         },
         {
-          "when": {"metadata": "Extra temperatuursensor", "in": ["Ja", "Ja-18", "Ja-22", "Ja-18"]},
+          "when": {"metadata": "Extra temperatuursensor", "in": ["Ja", "Ja-18", "Ja-22", "Ja-28"]},
           "add": [
             {
               "sku": "temperature-sensor",
@@ -91,7 +91,7 @@
           ]
         },
         {
-          "when": {"metadata": "Extra temperatuursensor", "in": ["Ja-18", "Ja-22", "Ja-18"]},
+          "when": {"metadata": "Extra temperatuursensor", "in": ["Ja-18", "Ja-22", "Ja-28"]},
           "add": [
             {
               "sku": "thermalpaste",
